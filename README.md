@@ -12,8 +12,8 @@ connected to the Pocket; this fork connects it to the Pocket's Memories system.
 
 | Feature | Status |
 |---|---|
-| **Memories** — create and load save states from the Pocket menu | 🔬 Passes the full-core save-state simulation (`scripts/test.sh`); awaiting hardware test |
-| **Sleep / Wake** — resume exactly where you left off | 🔬 Simulated as a cold reload of core + game followed by a load; awaiting hardware test |
+| **Memories** — create and load save states from the Pocket menu | ✅ Working on hardware (v0.1.0); passes the full-core save-state simulation (`scripts/test.sh`) |
+| **Sleep / Wake** — resume exactly where you left off | ✅ Working on hardware (v0.1.0) |
 | Everything else from budude2's port | Unchanged |
 
 ## How it works

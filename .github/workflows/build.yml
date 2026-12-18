@@ -192,5 +192,10 @@ jobs:
         run: |
           ( cd "dist/$PKG_NAME" && zip -r -q "../${PKG_NAME}_${VERSION}.zip" Assets Cores Platforms )
           unzip -l "dist/${PKG_NAME}_${VERSION}.zip"
+          # a release published by hand (for example with the exact hardware-tested build) is kept
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "Release $GITHUB_REF_NAME already exists; leaving it as published."
+            exit 0
+          fi
           gh release create "$GITHUB_REF_NAME" "dist/${PKG_NAME}_${VERSION}.zip" \
             --title "$GITHUB_REF_NAME" --generate-notes --verify-tag
