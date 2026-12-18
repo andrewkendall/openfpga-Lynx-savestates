@@ -179,7 +179,9 @@ begin
             testcnt        <= (others => '0');
             testsum        <= (others => '0');
 
-            if (SS_CART(47) = '1') then
+            -- only the reset that applies a loaded state (an ordinary reset also clears the
+            -- save-state registers, with SSBUS_rst, and must keep its old behaviour)
+            if (SSBUS_rst = '0' and SS_CART(47) = '1') then
                cart_data   <= SS_CART(27 downto 20);
                cart_addr   <= SS_CART(46 downto 28);
                cart_addr_1 <= SS_CART(46 downto 28);

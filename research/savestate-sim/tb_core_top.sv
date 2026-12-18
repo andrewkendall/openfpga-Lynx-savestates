@@ -641,9 +641,9 @@ module tb;
       for (int k = 0; k < 13; k++) set_blob_byte(bad, 1024 + 16'h3000 + k, prog[k]);
       set_blob_byte(bad, 8, 8'h00);   // PC low
       set_blob_byte(bad, 9, 8'h30);   // PC high: $3000
-      set_blob_byte(bad, 24, 8'h00);  // cart shift register
-      set_blob_byte(bad, 25, 8'h00);  // cart counter low
-      set_blob_byte(bad, 26, blob_byte(bad, 26) & 8'hF0);  // cart counter high, strobe
+      // cart word (internal slot 2, bytes 24-31): position 0 with its prefetched byte $03,
+      // marked as a saved state (bit 47): the first read must come from the restored byte
+      for (int k = 0; k < 8; k++) set_blob_byte(bad, 24 + k, 8'(64'h0000800000300000 >> (8 * k)));
       set_menu(1);
       apf_load(bad, res);
       if (res != 2) fail($sformatf("cart test load result %0d", res));

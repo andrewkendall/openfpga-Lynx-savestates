@@ -25,8 +25,8 @@ connected to the Pocket; this fork connects it to the Pocket's Memories system.
   way the engine addresses it, and answers the Pocket's save-state commands (APF `0x00A0` /
   `0x00A4`). The Pocket copies the state to or from the SD card through the bridge window at
   `0x40000000`; reads follow the APF rule that bridge reads are buffered by one word.
-- Saves **and loads** happen only at a clean idle point of the Lynx (`src/rtl/lynxTop.vhd`,
-  `savestates.vhd`):
+- Saves **and loads** happen at a clean idle point of the Lynx (`src/rtl/lynxTop.vhd`,
+  `savestates.vhd`; a load waits at most 65 ms for one, so a hung game can still be loaded over):
   - a pending save or load keeps the Lynx running until it reaches that point, even while the
     Pocket menu has the game paused (otherwise a Memory created from the menu never finishes);
   - the clock enable is held the instant the point is reached (otherwise one more CPU step could
@@ -89,7 +89,8 @@ The Pocket bitstream is **not committed** — build it with Intel Quartus Prime 
 Run `scripts/test.sh` for the save-state regression (requires GHDL and Verilator 5). It boots
 the real `core_top.sv` with the Lynx RTL in simulation, runs a test program, and creates and loads
 Memories through a model of the Pocket's bridge: save → load → save round trips must match byte for
-byte (running, paused in the menu, after a cold reboot, in turbo mode); corrupted, truncated and
+byte (paused in the menu, after a cold reboot, in turbo mode), and a game loaded while running must
+carry on exactly where its state left it; corrupted, truncated and
 foreign states must be refused without disturbing the game; and saves and loads taken at many
 different clock phases — while running, paused in the menu and in turbo — must leave a correctly
 running program. See [`research/`](research/). These simulations do not replace a full Quartus build or a
