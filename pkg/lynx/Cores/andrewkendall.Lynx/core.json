@@ -4,16 +4,16 @@
     "metadata": {
       "platform_ids": ["lynx"],
       "shortname": "Lynx",
-      "description": "Atari Lynx",
-      "author": "budude2",
-      "url": "https://github.com/budude2/openfpga-AtariLynx",
-      "version": "1.0.1",
-      "date_release": "2024-09-01"
+      "description": "Atari Lynx (Save States)",
+      "author": "andrewkendall",
+      "url": "https://github.com/andrewkendall/openfpga-Lynx-savestates",
+      "version": "0.1.0",
+      "date_release": "2026-12-18"
     },
     "framework": {
       "target_product": "Analogue Pocket",
       "version_required": "1.1",
-      "sleep_supported": false,
+      "sleep_supported": true,
       "dock": {
         "supported": true,
         "analog_output": false

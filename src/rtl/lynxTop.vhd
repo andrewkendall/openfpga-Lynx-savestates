@@ -65,7 +65,8 @@ entity LynxTop is
       load_state                 : in  std_logic;
       savestate_number           : integer range 0 to 3;
       state_loaded               : out std_logic;
-      
+      savestate_busy_out         : out std_logic; -- engine not idle (Pocket save-state controller)
+
       SAVE_out_Din               : out std_logic_vector(63 downto 0);                                                   
       SAVE_out_Dout              : in  std_logic_vector(63 downto 0);                                           
       SAVE_out_Adr               : out std_logic_vector(25 downto 0);             
@@ -260,10 +261,17 @@ begin
             end case;
          end if; 
          
-         if (reset = '1' or sleep_savestate = '1' or sleep_rewind = '1') then
+         -- Save states: while the engine waits for an idle point (savestate_busy = '1' with
+         -- sleep_savestate = '0', only in SAVE_WAITIDLE):
+         --  * stop the clock enable as soon as the system is idle, so no enable can slip through
+         --    in the cycle the engine raises sleep_savestate (that enable would start the next
+         --    opcode fetch, and the saved PC would be one byte too far)
+         --  * keep the clock enable running even when paused, so a save requested from the menu
+         --    can reach that idle point
+         if (reset = '1' or sleep_savestate = '1' or sleep_rewind = '1' or (savestate_busy = '1' and system_idle = '1')) then
             ce         <= '0';
             ce_counter <= (others => '0');
-         elsif (pause_in = '0' or ce = '1') then
+         elsif (pause_in = '0' or ce = '1' or savestate_busy = '1') then
             ce_counter <= ce_counter + 1;
             ce <= '0'; 
             if (fastforward = '1' or turbo = '1') then
@@ -743,6 +751,8 @@ begin
    end process;
    
    system_idle <= '1' when (cpu_idle = '1' and gpu_idle = '1' and dma_active = '0' and cart_idle = '1') else '0';
+
+   savestate_busy_out <= savestate_busy;
 
    isavestates : entity work.savestates
    port map

@@ -120,7 +120,8 @@ begin
    
    cartStrobeEna <= Reg_SYSCTL1(0);
    
-   cart_idle <= '1' when (readwait = '0' and readqueue = '0') else '0';
+   -- idle also needs the address pipeline settled, so a saved byte always matches its address
+   cart_idle <= '1' when (readwait = '0' and readqueue = '0' and cart_addr = cart_addr_1) else '0';
    
    
    MaskBank0   <= std_logic_vector(to_unsigned( 16#FFFF#, 19)) when bank0size = x"0100" else
@@ -144,6 +145,12 @@ begin
    SS_CART_BACK( 7 downto 0) <= std_logic_vector(cartShift);
    SS_CART_BACK(18 downto 8) <= std_logic_vector(cartCnt);
    SS_CART_BACK(         19) <= cartStrobeLast;
+   -- save states: the prefetched byte and the position it belongs to, so the first cart
+   -- read after a load returns the same byte the saved game would have read; bit 47 marks
+   -- a restored state (all zero after an ordinary reset, which keeps its old behaviour)
+   SS_CART_BACK(27 downto 20) <= cart_data;
+   SS_CART_BACK(46 downto 28) <= cart_addr;
+   SS_CART_BACK(         47) <= '1';
    
    
    process (clk)
@@ -171,6 +178,12 @@ begin
             
             testcnt        <= (others => '0');
             testsum        <= (others => '0');
+
+            if (SS_CART(47) = '1') then
+               cart_data   <= SS_CART(27 downto 20);
+               cart_addr   <= SS_CART(46 downto 28);
+               cart_addr_1 <= SS_CART(46 downto 28);
+            end if;
          else   
          
             if (ce = '1') then

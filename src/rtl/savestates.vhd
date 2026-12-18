@@ -55,6 +55,8 @@ architecture arch of savestates is
    constant STATESIZE      : integer := 16640; -- up to 32k reserved in memory for future use(e.g. eeprom)
    
    constant SETTLECOUNT    : integer := 100;
+   constant LOADWAITMAX    : integer := 4194303;  -- ~65 ms: then load anyway (e.g. over a hung game)
+   constant SAVEWAITMAX    : integer := 16777215; -- ~262 ms: then give up the save (reported as an error)
    constant HEADERCOUNT    : integer := 2;
    constant INTERNALSCOUNT : integer := 63; -- not all used, room for some more
    
@@ -79,6 +81,7 @@ architecture arch of savestates is
       SAVEMEMORY_READ,
       SAVEMEMORY_WRITE,
       SAVESIZEAMOUNT,
+      LOAD_WAITIDLE,
       LOAD_WAITSETTLE,
       LOAD_HEADERAMOUNTCHECK,
       LOADINTERNALS_READ,
@@ -93,6 +96,7 @@ architecture arch of savestates is
    signal maxcount            : integer range 0 to 131072;
                
    signal settle              : integer range 0 to SETTLECOUNT := 0;
+   signal idlewait            : integer range 0 to SAVEWAITMAX := 0;
    
    signal bytecounter         : integer range 0 to 7 := 0;
    signal Save_RAMReadData    : std_logic_vector(7 downto 0);
@@ -134,10 +138,13 @@ begin
                   savestate_slow       <= '1';
                   state                <= SAVE_WAITIDLE;
                   header_amount        <= header_amount + 1;
+                  idlewait             <= 0;
                elsif (load = '1') then
-                  state                <= LOAD_WAITSETTLE;
-                  settle               <= 0;
-                  sleep_savestate      <= '1';
+                  -- Pocket: stop the Lynx at an idle point, as a save does, so no access that
+                  -- was in progress can leak into the loaded state
+                  savestate_slow       <= '1';
+                  state                <= LOAD_WAITIDLE;
+                  idlewait             <= 0;
                end if;
                
             -- #################
@@ -145,10 +152,16 @@ begin
             -- #################
             
             when SAVE_WAITIDLE =>
-               if (system_idle = '1' and ce = '0') then
+               if (reset_in = '1' or idlewait = SAVEWAITMAX) then
+                  -- Pocket: a reset, or no idle point: give up, nothing has been saved,
+                  -- the controller reports an error
+                  state                <= IDLE;
+               elsif (system_idle = '1' and ce = '0') then
                   state                <= SAVE_WAITSETTLE;
                   settle               <= 0;
                   sleep_savestate      <= '1';
+               else
+                  idlewait             <= idlewait + 1;
                end if;
             
             when SAVE_WAITSETTLE =>
@@ -237,6 +250,18 @@ begin
             -- LOAD
             -- #################
             
+            when LOAD_WAITIDLE =>
+               if (reset_in = '1') then
+                  -- a reset cancels the load before anything was changed
+                  state                <= IDLE;
+               elsif ((system_idle = '1' and ce = '0') or idlewait = LOADWAITMAX) then
+                  state                <= LOAD_WAITSETTLE;
+                  settle               <= 0;
+                  sleep_savestate      <= '1';
+               else
+                  idlewait             <= idlewait + 1;
+               end if;
+
             when LOAD_WAITSETTLE =>
                if (settle < SETTLECOUNT) then
                   settle <= settle + 1;

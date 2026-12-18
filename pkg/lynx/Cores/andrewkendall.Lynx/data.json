@@ -13,7 +13,7 @@
       {
         "name": "BIOS",
         "filename": "lynxboot.img",
-        "id": 0,
+        "id": 2,
         "required": true,
         "parameters": "0x089",
         "nonvolatile": false,

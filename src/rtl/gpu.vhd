@@ -372,7 +372,7 @@ architecture arch of gpu is
    signal fpscountBCD   : unsigned(7 downto 0) := (others => '0');
    
    -- savestates
-   type t_ss_wired_or is array(0 to 5) of std_logic_vector(63 downto 0);
+   type t_ss_wired_or is array(0 to REG_SAVESTATE_GPUREGS.size - 1) of std_logic_vector(63 downto 0);
    signal ss_wired_or : t_ss_wired_or;
    
    type t_ss_gpuregs is array(0 to REG_SAVESTATE_GPUREGS.size - 1) of std_logic_vector(REG_SAVESTATE_GPUREGS.upper downto REG_SAVESTATE_GPUREGS.lower);
@@ -574,6 +574,14 @@ begin
    SS_GPUREGS_BACK(5)(31 downto 16) <= VSIZOFF ;
    SS_GPUREGS_BACK(5)(47 downto 32) <= SCBADR  ;
    SS_GPUREGS_BACK(5)(63 downto 48) <= PROCADR ;
+   -- save states: a sprite list armed with SPRGO but not started yet (the game writes
+   -- CPUSLEEP next) must still start after a load
+   SS_GPUREGS_BACK(6)( 0)           <= SPRITE_GO;
+   SS_GPUREGS_BACK(6)(63 downto  1) <= (others => '0');
+   -- save states: the pen palette, which a sprite may reuse without reloading it
+   gss_penindex : for i in 0 to 15 generate
+      SS_GPUREGS_BACK(7)(i * 4 + 3 downto i * 4) <= PenIndex(i);
+   end generate;
    
    process (clk)
       variable read16          : std_logic_vector(15 downto 0);
@@ -591,7 +599,11 @@ begin
       
          if (reset = '1') then
       
-            SPRITE_GO        <= '0';
+            SPRITE_GO        <= SS_GPUREGS(6)(0); -- '0';
+            controlWE        <= '0';
+            for i in 0 to 15 loop
+               PenIndex(i)   <= SS_GPUREGS(7)(i * 4 + 3 downto i * 4);
+            end loop;
             controlstate     <= CONTROLIDLE;
             drawstate        <= DRAWDONE;
             linerequest      <= '0';
@@ -1463,6 +1475,7 @@ begin
          if (reset = '1') then
       
             memstate <= MEMIDLE;
+            RAMPixelwrite <= '0';
 
          elsif (ce = '1') then
          

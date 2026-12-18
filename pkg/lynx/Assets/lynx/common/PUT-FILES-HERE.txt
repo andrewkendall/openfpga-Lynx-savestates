@@ -1,0 +1,13 @@
+Place your user-supplied files here (Assets/lynx/common):
+
+  lynxboot.img   - Atari Lynx boot ROM, 512 bytes (required).
+
+Your Lynx games (.lnx or .lyx) can go here too, or anywhere the Pocket
+file browser can reach.
+
+Save states: while a game is running, open the Pocket menu and create a
+Memory; load it again from Memories. Sleep (the power button) also works:
+the game resumes exactly where you left off when the Pocket wakes.
+
+A Memory is tied to the game it was made with. A file that is not a Lynx
+state from this core is refused, and the game keeps running.

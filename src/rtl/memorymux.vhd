@@ -210,6 +210,13 @@ begin
          if (reset = '1') then  
             
             state           <= IDLE;
+            -- save states: no access in progress may survive into a restored state
+            bus_done        <= '0';
+            RAM_WE          <= '0';
+            RAMShadowA_WE   <= '0';
+            RegBus_wren     <= '0';
+            RAMaccess       <= '0';
+            wait_cnt        <= 0;
             mappedSuzy      <= not SS_MEMORY(0); -- '1';
             mappedMikey     <= not SS_MEMORY(1); -- '1';
             mappedROM       <= not SS_MEMORY(2); -- '1';

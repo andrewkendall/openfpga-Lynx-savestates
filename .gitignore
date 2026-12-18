@@ -1,0 +1,36 @@
+# --- Copyrighted material: NEVER commit these ---
+# Atari Lynx boot ROM and games (users supply their own).
+lynxboot.img
+*.lnx
+*.lyx
+**/Assets/**/*.img
+**/Assets/**/*.o
+# Pocket Memories / save files (user content).
+*.sta
+*.sav
+# The Pocket bitstream itself is built in CI, not committed.
+*.rbf
+*.rbf_r
+
+# --- Build / tool artifacts ---
+dist/
+src/output_files/
+src/db/
+src/incremental_db/
+src/qdb/
+src/.qsys_edit/
+src/greybox_tmp/
+*.qws
+*.rpt
+*.summary
+*.smsg
+*.jdi
+*.pin
+*.sld
+*.bak
+research/savestate-sim/build/
+__pycache__/
+
+# --- OS junk ---
+.DS_Store
+Thumbs.db

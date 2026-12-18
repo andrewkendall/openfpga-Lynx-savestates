@@ -252,6 +252,8 @@ begin
                             
             sleep           <= '0';
             state           <= IDLE;
+            bus_request     <= '0'; -- save states: no request may survive into a restored state
+            irqfinish       <= '0';
             opcodebyte_last <= (others => '0');
             
             testcmd         <= (others => '0');

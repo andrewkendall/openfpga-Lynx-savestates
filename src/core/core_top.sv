@@ -317,10 +317,11 @@ wire     [31:0] rtc_date_bcd;
 wire     [31:0] rtc_time_bcd;
 wire            rtc_valid;
 
-wire            savestate_supported   = 0;
-wire    [31:0]  savestate_addr        = 0;
-wire    [31:0]  savestate_size        = 0;
-wire    [31:0]  savestate_maxloadsize = 0;
+// Memories / Sleep: one Lynx machine state of 8,320 x 64 bits (66,560 bytes) at 0x40000000
+wire            savestate_supported   = 1;
+wire    [31:0]  savestate_addr        = 32'h40000000;
+wire    [31:0]  savestate_size        = 32'd66560;
+wire    [31:0]  savestate_maxloadsize = 32'd66560;
 
 wire            savestate_start;
 wire            savestate_start_ack;
@@ -335,6 +336,8 @@ wire            savestate_load_ok;
 wire            savestate_load_err;
 
 wire            osnotify_inmenu;
+
+wire    [31:0]  save_state_bridge_read_data;
 
 // bridge target commands
 // synchronous to clk_74a
@@ -477,7 +480,7 @@ end
 always_comb begin
   casex(bridge_addr)
     //32'h2xxxxxxx: begin bridge_rd_data = save_rd_data;                end
-    //32'h4xxxxxxx: begin bridge_rd_data = save_state_bridge_read_data; end
+    32'h4xxxxxxx: begin bridge_rd_data = save_state_bridge_read_data; end
     32'hF8xxxxxx: begin bridge_rd_data = cmd_bridge_rd_data;          end
     32'hF1000000: begin bridge_rd_data = int_bridge_read_data;        end
     32'hF2000000: begin bridge_rd_data = int_bridge_read_data;        end
@@ -586,7 +589,7 @@ wire cart_wr;
 reg cart_ready = 0;
 
 wire cart_download = ioctl_download && (dataslot_requestwrite_id == 8'h01);
-wire bios_download = ioctl_download && (dataslot_requestwrite_id == 8'h00);
+wire bios_download = ioctl_download && (dataslot_requestwrite_id == 8'h02); // BIOS slot id 2 (data.json)
 
 wire sdram_ack;
 
@@ -661,9 +664,13 @@ wire [15:0] Lynx_AUDIO_R;
 
 wire reset = (~reset_n_s | external_reset_s | cart_download);
 
+wire osnotify_inmenu_s;
+synch_3 s10 (osnotify_inmenu, osnotify_inmenu_s, clk_sys);
+
 reg paused;
 always_ff @(posedge clk_sys) begin
-   paused <= syncpaused || osnotify_inmenu; // no pause when rewind capture is on
+   // a pending save keeps the Lynx running until it reaches an idle point (lynxTop.vhd)
+   paused <= syncpaused || osnotify_inmenu_s;
 end
 
 reg [8:0]  bios_wraddr;
@@ -687,7 +694,7 @@ always @(posedge clk_sys) begin
   end
 end
 
-wire JoyUP, JoyDown, JoyLeft, JoyRight;
+logic JoyUP, JoyDown, JoyLeft, JoyRight;
 
 always_comb begin
   if(en240p) begin
@@ -712,6 +719,49 @@ always_comb begin
     JoyRight  = cont1_key_s[3];
   end
 end
+
+///////////////////////////  SAVE STATES  ///////////////////////////////
+
+wire        ss_save, ss_load, ss_loaded, ss_busy;
+wire [63:0] ss_din, ss_dout;
+wire [25:0] ss_addr;
+wire        ss_rnw, ss_req, ss_ack;
+
+save_state_controller save_state_controller (
+  .clk_74a                     ( clk_74a                     ),
+  .clk_sys                     ( clk_sys                     ),
+
+  .bridge_wr                   ( bridge_wr                   ),
+  .bridge_rd                   ( bridge_rd                   ),
+  .bridge_addr                 ( bridge_addr                 ),
+  .bridge_wr_data              ( bridge_wr_data              ),
+  .save_state_bridge_read_data ( save_state_bridge_read_data ),
+
+  .savestate_start             ( savestate_start             ),
+  .savestate_start_ack         ( savestate_start_ack         ),
+  .savestate_start_busy        ( savestate_start_busy        ),
+  .savestate_start_ok          ( savestate_start_ok          ),
+  .savestate_start_err         ( savestate_start_err         ),
+
+  .savestate_load              ( savestate_load              ),
+  .savestate_load_ack          ( savestate_load_ack          ),
+  .savestate_load_busy         ( savestate_load_busy         ),
+  .savestate_load_ok           ( savestate_load_ok           ),
+  .savestate_load_err          ( savestate_load_err          ),
+
+  .ss_save                     ( ss_save                     ),
+  .ss_load                     ( ss_load                     ),
+  .ss_din                      ( ss_din                      ),
+  .ss_dout                     ( ss_dout                     ),
+  .ss_addr                     ( ss_addr                     ),
+  .ss_rnw                      ( ss_rnw                      ),
+  .ss_req                      ( ss_req                      ),
+  .ss_ack                      ( ss_ack                      ),
+  .ss_busy                     ( ss_busy                     ),
+  .ss_loaded                   ( ss_loaded                   ),
+
+  .core_reset                  ( reset                       )
+);
 
 LynxTop LynxTop (
   .clk              ( clk_sys),
@@ -761,18 +811,20 @@ LynxTop LynxTop (
   .KeyPause         (cont1_key_s[15]),
    
   // savestates
-  .increaseSSHeaderCount(0),
-  .save_state       (0),
-  .load_state       (0),
+  .increaseSSHeaderCount(1),       // write the whole header word
+  .save_state       (ss_save),
+  .load_state       (ss_load),
   .savestate_number (0),
-  
-  .SAVE_out_Din     (),            // data read from savestate
-  .SAVE_out_Dout    (0),           // data written to savestate
-  .SAVE_out_Adr     (),           // all addresses are DWORD addresses!
-  .SAVE_out_rnw     (),            // read = 1, write = 0
-  .SAVE_out_ena     (),            // one cycle high for each action
-  .SAVE_out_be      (),            
-  .SAVE_out_done    (0),            // should be one cycle high when write is done or read value is valid
+  .state_loaded     (ss_loaded),
+  .savestate_busy_out(ss_busy),
+
+  .SAVE_out_Din     (ss_din),      // data read from savestate
+  .SAVE_out_Dout    (ss_dout),     // data written to savestate
+  .SAVE_out_Adr     (ss_addr),     // all addresses are DWORD addresses!
+  .SAVE_out_rnw     (ss_rnw),      // read = 1, write = 0
+  .SAVE_out_ena     (ss_req),      // one cycle high for each action
+  .SAVE_out_be      (),
+  .SAVE_out_done    (ss_ack),      // should be one cycle high when write is done or read value is valid
   
   .rewind_on        (0),
   .rewind_active    (0),
@@ -864,7 +916,7 @@ always @(posedge clk_sys) begin
    rgb2 <= vram3[px_addr];
 end 
 
-wire [13:0] px_addr;
+logic [13:0] px_addr;
 
 wire [11:0] rgb_last = (buffercnt_last == 0) ? rgb0 :
                        (buffercnt_last == 1) ? rgb1 :

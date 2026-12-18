@@ -76,6 +76,7 @@ architecture arch of timer_module is
    signal timer_done       : std_logic := '0';
    signal borrow_out       : std_logic := '0';
    signal turbocnt         : unsigned(1 downto 0) := (others => '0');
+   signal irq_int          : std_logic := '0';
    
    -- savestates
    signal SS_TIMER         : std_logic_vector(REG_SAVESTATE_TIMER.upper downto REG_SAVESTATE_TIMER.lower);
@@ -119,6 +120,13 @@ begin
    SS_TIMER_BACK(          24) <= timer_on;       
    SS_TIMER_BACK(          25) <= timer_done;     
    SS_TIMER_BACK(          26) <= borrow_out;     
+   -- save states: also keep a CTLA write still in its 3-step pipeline, the turbo phase and an
+   -- interrupt pulse in flight, so a state taken right after one of them restores exactly
+   SS_TIMER_BACK(29 downto 27) <= Reg_CTLA_written_delay;
+   SS_TIMER_BACK(31 downto 30) <= std_logic_vector(turbocnt);
+   SS_TIMER_BACK(          32) <= irq_int;
+
+   IRQ_out <= irq_int;
    
    process (clk)
       variable ticked : std_logic;
@@ -156,6 +164,9 @@ begin
             timer_on         <= SS_TIMER(24); -- '0';
             timer_done       <= SS_TIMER(25); -- '0';
             borrow_out       <= SS_TIMER(26); -- '0';
+            Reg_CTLA_written_delay <= SS_TIMER(29 downto 27);
+            turbocnt         <= unsigned(SS_TIMER(31 downto 30));
+            irq_int          <= SS_TIMER(32);
       
          elsif (ce = '1') then
          
@@ -187,7 +198,7 @@ begin
             end if;
             
             borrow_out <= '0';
-            IRQ_out    <= '0';
+            irq_int    <= '0';
             
             if (timer_on = '1' and (timer_reload = '1' or timer_done = '0')) then
 
@@ -209,7 +220,7 @@ begin
                      end if;
                      
                      if (timer_enaIRQ = '1' and index /= 4) then
-                        IRQ_out <= '1';
+                        irq_int <= '1';
                      end if;
                   end if;
                end if;

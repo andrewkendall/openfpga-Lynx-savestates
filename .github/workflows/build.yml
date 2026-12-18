@@ -1,0 +1,196 @@
+# Build the Atari Lynx (Save States) Pocket core in the cloud and upload an installable
+# SD-card folder. Quartus Prime Lite 23.1std.1 -- the version this project was last
+# saved with -- runs from a pinned community Docker image via `docker run`. The
+# save-state simulation runs in parallel. No local toolchain needed: push (or run from
+# the Actions tab) and download the artifact.
+name: build-core
+
+on:
+  push:
+    branches: [ '**' ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  # Quartus Prime Lite 23.1std.1 build 993, all device families (Cyclone V included)
+  QUARTUS_IMAGE: docker.io/chriz2600/quartus-lite@sha256:50eac410e54617e93ad6c13d9129f7e52c89108a819ded31e66d1eb4577cd8ef
+  QUARTUS_BIN: /opt/intelFPGA_lite/23.1/quartus/bin
+  PKG_NAME: openfpga-Lynx-savestates
+  CORE_DIR: Cores/andrewkendall.Lynx
+
+jobs:
+  test:
+    name: Save-state simulation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install GHDL and Verilator
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ghdl verilator
+          ghdl --version | head -1
+          verilator --version
+
+      - name: Simulate Memories, Sleep/Wake and the save point (scripts/test.sh)
+        run: scripts/test.sh
+
+  build:
+    name: Compile core (Quartus, Cyclone V 5CEBA4F23C8)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Version for this build
+        id: meta
+        run: |
+          base="$(jq -r '.core.metadata.version' "pkg/lynx/$CORE_DIR/core.json")"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            version="${GITHUB_REF_NAME#v}"
+            [ "$version" = "$base" ] || { echo "::error::tag $GITHUB_REF_NAME does not match core.json version $base"; exit 1; }
+          else
+            version="${base}-ci.${GITHUB_RUN_NUMBER}"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "date=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+
+      # The Quartus image is ~12 GB unpacked; make room on the runner first.
+      - name: Free up disk space
+        run: |
+          echo "=== before ==="; df -h /
+          sudo rm -rf \
+            /usr/local/lib/android \
+            /usr/share/dotnet \
+            /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL \
+            /usr/local/share/boost \
+            /usr/share/swift
+          sudo docker image prune --all --force || true
+          echo "=== after ==="; df -h /
+
+      - name: Pull Quartus 23.1
+        run: |
+          for i in 1 2 3; do docker pull -q "$QUARTUS_IMAGE" && break; echo "pull failed, retry $i"; sleep 30; done
+          docker run --rm "$QUARTUS_IMAGE" "$QUARTUS_BIN/quartus_sh" --version
+
+      - name: Compile
+        run: |
+          set -o pipefail
+          docker run --rm -v "$GITHUB_WORKSPACE:/build" -w /build/src "$QUARTUS_IMAGE" \
+            "$QUARTUS_BIN/quartus_sh" --flow compile ap_core 2>&1 | tee quartus.log
+          test -s src/output_files/ap_core.rbf || { echo "::error::src/output_files/ap_core.rbf was not produced"; exit 1; }
+
+      - name: Show Quartus errors
+        if: failure()
+        run: |
+          [ -f quartus.log ] || exit 0
+          grep -E '^(Error|Critical Warning)' quartus.log | head -40 || true
+          tail -n 60 quartus.log
+
+      - name: Timing and resources
+        id: timing
+        run: |
+          rc=0
+          python3 scripts/quartus_report.py src/output_files ap_core --fail-on-violation > report.md || rc=$?
+          cat report.md
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+          # how Quartus built the save-state RAM (it must be block RAM, not registers)
+          {
+            echo "### Save-state RAM"
+            echo
+            echo '```'
+            grep -h -i -A1 'state_ram' src/output_files/ap_core.fit.rpt | grep -i -E 'M10K|altsyncram|state_ram' | head -8 || echo "state_ram not found in the fitter report"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$rc" -eq 0 ]; then echo "suffix=" >> "$GITHUB_OUTPUT"; else echo "suffix=-TIMING-FAIL" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Reverse bitstream and package SD-card folder
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          DATE: ${{ steps.meta.outputs.date }}
+        run: |
+          rm -rf dist && mkdir -p dist
+          cp -R pkg/lynx "dist/$PKG_NAME"
+          python3 scripts/reverse_bitstream.py src/output_files/ap_core.rbf "dist/$PKG_NAME/$CORE_DIR/lynx.rbf_r"
+          jq --arg v "$VERSION" --arg d "$DATE" '.core.metadata.version = $v | .core.metadata.date_release = $d' \
+            "dist/$PKG_NAME/$CORE_DIR/core.json" > core.json.tmp
+          mv core.json.tmp "dist/$PKG_NAME/$CORE_DIR/core.json"
+          {
+            echo "## Package"
+            echo
+            echo "- Artifact \`$PKG_NAME\`: copy its \`Assets\`, \`Cores\` and \`Platforms\` folders to the SD card root"
+            echo "- core.json version \`$VERSION\` ($DATE)"
+            echo "- \`lynx.rbf_r\` md5 \`$(md5sum "dist/$PKG_NAME/$CORE_DIR/lynx.rbf_r" | cut -d' ' -f1)\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload installable package
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.PKG_NAME }}${{ steps.timing.outputs.suffix }}
+          path: dist/${{ env.PKG_NAME }}/
+          if-no-files-found: error
+
+      - name: Upload Quartus reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quartus-reports
+          path: |
+            quartus.log
+            report.md
+            src/output_files/*.summary
+            src/output_files/*.rpt
+          if-no-files-found: ignore
+
+      - name: Fail if timing was not met
+        if: steps.timing.outputs.suffix != ''
+        run: |
+          echo "::error::timing on clk_sys / clk_74a was not met or could not be verified (see the job summary)"
+          exit 1
+
+
+  # A v* tag publishes a release, but only when the simulation and the build both passed.
+  release:
+    name: Publish release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [ test, build ]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download package
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ env.PKG_NAME }}
+          path: dist/${{ env.PKG_NAME }}
+
+      # The zip holds the SD-card folders at its root, so it extracts straight onto the card.
+      - name: Zip and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          ( cd "dist/$PKG_NAME" && zip -r -q "../${PKG_NAME}_${VERSION}.zip" Assets Cores Platforms )
+          unzip -l "dist/${PKG_NAME}_${VERSION}.zip"
+          gh release create "$GITHUB_REF_NAME" "dist/${PKG_NAME}_${VERSION}.zip" \
+            --title "$GITHUB_REF_NAME" --generate-notes --verify-tag

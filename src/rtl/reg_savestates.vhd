@@ -13,7 +13,7 @@ package pReg_savestates is
                                         
    constant REG_SAVESTATE_MEMORY        : savestate_type := (  1,    3,      0,        1, x"0000000000000000");
    
-   constant REG_SAVESTATE_CART          : savestate_type := (  2,   19,      0,        1, x"0000000000000000");
+   constant REG_SAVESTATE_CART          : savestate_type := (  2,   47,      0,        1, x"0000000000000000");
    
    constant REG_SAVESTATE_MATH1         : savestate_type := (  3,   63,      0,        1, x"0000000000000000");
    constant REG_SAVESTATE_MATH2         : savestate_type := (  4,   55,      0,        1, x"0000000000000000");
@@ -24,11 +24,11 @@ package pReg_savestates is
    
    constant REG_SAVESTATE_IRQ           : savestate_type := (  7,    7,      0,        1, x"0000000000000000");
    
-   constant REG_SAVESTATE_TIMER         : savestate_type := (  8,   26,      0,        8, x"0000000000000000");
+   constant REG_SAVESTATE_TIMER         : savestate_type := (  8,   32,      0,        8, x"0000000000000000");
    
    constant REG_SAVESTATE_SOUND         : savestate_type := ( 16,   53,      0,        4, x"0000000000000000");
    
-   constant REG_SAVESTATE_GPUREGS       : savestate_type := ( 20,   63,      0,        6, x"0000000000000000");
+   constant REG_SAVESTATE_GPUREGS       : savestate_type := ( 20,   63,      0,        8, x"0000000000000000");
   
    
 end package;
